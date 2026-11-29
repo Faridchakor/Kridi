@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الكريدي">
+<meta name="theme-color" content="#14594a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>كناش الكريدي</title>
+<style>
+:root{--bg:#f4f5f1;--card:#fff;--ink:#17211c;--mute:#66726b;--line:#dde2dd;--brand:#14594a;--on:#fff;--debt:#b42318;--paid:#087443}
+@media (prefers-color-scheme:dark){:root{--bg:#101513;--card:#1a211e;--ink:#eaf0ec;--mute:#9aa7a0;--line:#2d3833;--brand:#49b79b;--on:#06201a;--debt:#ff8a80;--paid:#5fd39a}}
+:root[data-theme="light"]{--bg:#f4f5f1;--card:#fff;--ink:#17211c;--mute:#66726b;--line:#dde2dd;--brand:#14594a;--on:#fff;--debt:#b42318;--paid:#087443}
+:root[data-theme="dark"]{--bg:#101513;--card:#1a211e;--ink:#eaf0ec;--mute:#9aa7a0;--line:#2d3833;--brand:#49b79b;--on:#06201a;--debt:#ff8a80;--paid:#5fd39a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Tahoma,sans-serif}
+main{max-width:560px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(40px + env(safe-area-inset-bottom))}
+h1{font-size:21px;margin:4px 0 12px}h2{font-size:17px;margin:18px 0 8px}
+button,input,select,.btn{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:10px 12px;min-height:44px}
+button,.btn{cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:disabled{opacity:.5}
+input,select{width:100%;min-width:0}
+.primary{background:var(--brand);border-color:var(--brand);color:var(--on);font-weight:700}
+.buy{border:2px solid var(--debt);color:var(--debt);font-weight:700}
+.pay{border:2px solid var(--paid);color:var(--paid);font-weight:700}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>.fit{flex:0 0 auto}
+.tabs{margin-bottom:12px}
+.total{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;text-align:center}
+.total b{display:block;font-size:30px}
+.list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:10px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px;text-align:start;background:none}
+.item:last-child{border-bottom:0}
+.item>div{min-width:0;overflow-wrap:anywhere}
+.small{font-size:13px;color:var(--mute)}
+.debt{color:var(--debt);font-weight:700}.paid{color:var(--paid);font-weight:700}
+.amt{white-space:nowrap}
+label{display:block;margin:10px 0;font-size:14px;color:var(--mute)}label>*{margin-top:4px;color:var(--ink)}
+.empty{text-align:center;color:var(--mute);padding:28px 12px}
+.msg{border:1px solid var(--debt);color:var(--debt);border-radius:10px;padding:10px;margin-bottom:10px}
+.del{min-height:36px;padding:4px 10px;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<div id="msg" class="msg" role="alert" hidden></div>
+<div id="app"><p class="empty">كنحملو المعطيات…</p></div>
+</main>
+<script>
+"use strict";
+const app=document.getElementById("app"),msgBox=document.getElementById("msg");
+let col=null,docs=new Map(),ready=false;
+let view={name:"clients"},q="";
+
+function el(tag,props,...kids){
+  const n=document.createElement(tag);
+  for(const[k,v]of Object.entries(props||{})){
+    if(k.startsWith("on"))n.addEventListener(k.slice(2),v);
+    else if(k==="class")n.className=v;
+    else if(v!==undefined&&v!==false)n.setAttribute(k,v===true?"":v);
+  }
+  for(const c of kids.flat(Infinity))if(c!==null&&c!==undefined&&c!==false)n.append(c);
+  return n;
+}
+const btn=(text,onclick,cls)=>el("button",{type:"button",class:cls||"",onclick},text);
+function say(t){msgBox.textContent=t||"";msgBox.hidden=!t;if(t)msgBox.scrollIntoView({block:"nearest"})}
+
+/* money is kept in centimes to avoid rounding errors */
+function latin(s){return String(s).replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/[,٫]/g,".").replace(/\s/g,"")}
+function cents(s){const t=latin(s);if(!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(t))return NaN;return Math.round(Number(t)*100)}
+const num=c=>(c/100).toFixed(c%100?2:0);
+const money=c=>"⁦"+num(c)+"⁩ درهم";
+const balance=c=>(c.tx||[]).reduce((s,t)=>s+(t.type==="buy"?t.amount:-t.amount),0);
+function balText(b){return b>0?["باقي عليه",money(b),"debt"]:b<0?["عندو تسبيق",money(-b),"paid"]:["خالص",money(0),"paid"]}
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const all=kind=>[...docs.values()].filter(d=>d.kind===kind).sort((a,b)=>String(a.name).localeCompare(String(b.name),"ar"));
+
+function errText(e){
+  if(e&&e.name==="QuotaExceededError")return "ما تسجلش: الذاكرة عمرات. دير نسخة احتياطية.";
+    return "ما تسجلش. سد التطبيق وعاود حلو.";
+}
+/* one write at a time */
+let chain=Promise.resolve();
+function write(fn){const p=chain.then(fn);chain=p.catch(()=>{});return p}
+const body=d=>{const{id,...rest}=d;return rest};
+function save(id,change){
+  return write(async()=>{
+    const old=id?docs.get(id):null;
+    if(id&&!old)throw{code:"gone"};
+    const ref=id?col.doc(id):col.doc();
+    const data=change(old?body(old):null);
+    await ref.set(data);
+    docs.set(ref.id,{...data,id:ref.id});
+    return ref.id;
+  });
+}
+const remove=id=>write(async()=>{await col.doc(id).delete();docs.delete(id)});
+
+function go(v){view=v;say("");render();window.scrollTo(0,0)}
+async function run(button,job){
+  button.disabled=true;say("");
+  try{await job()}catch(e){say(errText(e))}
+  button.disabled=false;
+}
+/* two taps to delete */
+function delBtn(label,job,cls){
+  let armed=false,timer;
+  const b=btn(label,()=>{
+    if(!armed){armed=true;b.textContent="متأكد؟ ورك مرة أخرى";b.classList.add("debt");timer=setTimeout(()=>{armed=false;b.textContent=label;b.classList.remove("debt")},4000);return}
+    clearTimeout(timer);run(b,job);
+  },cls);
+  return b;
+}
+function field(label,attrs,value){
+  const input=el("input",attrs);if(value!==undefined)input.value=value;
+  return[el("label",{},label,input),input];
+}
+function form(title,back,parts,submitLabel,onSubmit){
+  const send=el("button",{type:"submit",class:"primary"},submitLabel);
+  const f=el("form",{novalidate:true,onsubmit:e=>{e.preventDefault();if(!send.disabled)run(send,onSubmit)}},
+    parts,el("div",{class:"row"},send,btn("رجوع",()=>go(back))));
+  return[el("h1",{},title),f];
+}
+
+function tabs(active){
+  return el("div",{class:"row tabs"},
+    btn("الزبناء",()=>{q="";go({name:"clients"})},active==="clients"?"primary":""),
+    btn("المنتجات",()=>{q="";go({name:"products"})},active==="products"?"primary":""),
+    btn("النسخة",()=>{q="";go({name:"backup"})},active==="backup"?"primary":""));
+}
+function searchList(placeholder,items,toRow,emptyText){
+  const box=el("div",{});
+  const fill=()=>{
+    const s=latin(q).toLowerCase();
+    const found=items.filter(i=>latin((i.name||"")+(i.phone||"")).toLowerCase().includes(s));
+    box.replaceChildren(found.length?el("div",{class:"list"},found.map(toRow)):el("p",{class:"empty"},items.length?"ما لقينا والو":emptyText));
+  };
+  const input=el("input",{type:"search",id:"search",placeholder,"aria-label":placeholder,oninput:e=>{q=e.target.value;fill()}});
+  input.value=q;fill();
+  return[input,box];
+}
+
+const screens={
+  clients(){
+    const list=all("client");
+    const total=list.reduce((s,c)=>s+Math.max(0,balance(c)),0);
+    const[search,box]=searchList("قلب بالسمية أو التيليفون",list,c=>{
+      const[label,value,cls]=balText(balance(c));
+      return el("button",{type:"button",class:"item",onclick:()=>go({name:"client",id:c.id})},
+        el("div",{},el("div",{},c.name),el("div",{class:"small"},c.phone||"")),
+        el("div",{class:"amt "+cls},value,el("div",{class:"small"},label)));
+    },"زيد أول زبون باش تبدا");
+    const age=lastBackup()?Math.floor((Date.now()-lastBackup())/864e5):null;
+    return[tabs("clients"),
+      docs.size&&(age===null||age>=7)?el("div",{class:"msg"},age===null?"مازال ما درتي حتى نسخة احتياطية. ":"دازت "+age+" أيام على آخر نسخة. ",btn("دير نسخة",()=>go({name:"backup"}),"del")):null,
+      el("div",{class:"total"},"مجموع الكريدي عند الزبناء",el("b",{class:"debt"},money(total))),
+      el("div",{class:"row"},search,btn("+ زبون",()=>go({name:"clientForm"}),"primary fit")),
+      box];
+  },
+  clientForm(){
+    const c=view.id?docs.get(view.id):null;
+    const[l1,name]=field("السمية",{required:true,maxlength:80},c?.name);
+    const[l2,phone]=field("التيليفون",{type:"tel",inputmode:"tel",maxlength:30},c?.phone);
+    const[l3,address]=field("العنوان",{maxlength:150},c?.address);
+    const back=c?{name:"client",id:c.id}:{name:"clients"};
+    return form(c?"تعديل الزبون":"زبون جديد",back,[l1,l2,l3],"سجل",async()=>{
+      if(!name.value.trim())return say("كتب سمية الزبون");
+      const id=await save(c?.id,old=>({...(old||{kind:"client",tx:[]}),name:name.value.trim(),phone:phone.value.trim(),address:address.value.trim()}));
+      q="";go({name:"client",id});
+    });
+  },
+  client(){
+    const c=docs.get(view.id);
+    if(!c){view={name:"clients"};return screens.clients()}
+    const[label,value,cls]=balText(balance(c));
+    let running=0;
+    const rows=(c.tx||[]).map((t,i)=>({t,i})).sort((a,b)=>a.t.date.localeCompare(b.t.date)||a.i-b.i)
+      .map(({t})=>{running+=t.type==="buy"?t.amount:-t.amount;return{t,after:running}}).reverse();
+    const lines=[];let day="";
+    for(const{t,after}of rows){
+      if(t.date!==day){day=t.date;lines.push(el("div",{class:"item small"},el("bdi",{},day)))}
+      lines.push(el("div",{class:"item"},
+        el("div",{},el("div",{},t.type==="buy"?"خدا سلعة":"عطاني"),
+          t.note?el("div",{class:"small"},t.note):null,
+          el("div",{class:"small"},"الباقي من بعد: ",el("bdi",{dir:"ltr"},num(after)))),
+        el("div",{},el("div",{class:"amt "+(t.type==="buy"?"debt":"paid")},el("bdi",{dir:"ltr"},(t.type==="buy"?"+":"−")+num(t.amount))),
+          delBtn("مسح",async()=>{await save(c.id,old=>({...old,tx:old.tx.filter(x=>x.id!==t.id)}));render()},"del"))));
+    }
+    let wa=null;
+    let p=latin(c.phone||"").replace(/[^\d+]/g,"");
+    if(p){
+      if(p.startsWith("+"))p=p.slice(1);else if(p.startsWith("00"))p=p.slice(2);else if(p.startsWith("0"))p="212"+p.slice(1);
+      const text="السلام "+c.name+"، "+label+": "+num(Math.abs(balance(c)))+" درهم.";
+      wa=el("a",{class:"btn",target:"_blank",rel:"noopener",href:"https://wa.me/"+p.replace(/\D/g,"")+"?text="+encodeURIComponent(text)},"صيفط الحساب فواتساب");
+    }
+    return[btn("→ الزبناء",()=>go({name:"clients"})),
+      el("h1",{},c.name),
+      el("div",{class:"small"},[c.phone,c.address].filter(Boolean).join(" · ")),
+      el("div",{class:"total"},label,el("b",{class:cls},value)),
+      el("div",{class:"row"},btn("+ خدا سلعة",()=>go({name:"buy",id:c.id}),"buy"),btn("+ عطاني فلوس",()=>go({name:"pay",id:c.id}),"pay")),
+      el("h2",{},"المعاملات"),
+      lines.length?el("div",{class:"list"},lines):el("p",{class:"empty"},"مازال ما كاين حتى معاملة"),
+      el("p",{class:"row"},btn("تعديل الزبون",()=>go({name:"clientForm",id:c.id})),wa),
+      delBtn("مسح الزبون وكاع الحساب ديالو",async()=>{await remove(c.id);go({name:"clients"})})];
+  },
+  buy(){
+    const c=docs.get(view.id);
+    if(!c){view={name:"clients"};return screens.clients()}
+    const products=all("product"),cart=[];
+    const[l1,amount]=field("ثمن السلعة (درهم)",{inputmode:"decimal"});
+    const[l2,note]=field("شنو خدا",{maxlength:300});
+    const[l3,paid]=field("عطاني دابا (إلا خلص شي حاجة)",{inputmode:"decimal"});
+    const[l4,date]=field("التاريخ",{type:"date"},today());
+    const select=el("select",{},el("option",{value:""},"اختار منتوج…"),products.map(p=>el("option",{value:p.id},p.name+" — "+num(p.price))));
+    const[l5,qty]=field("الكمية",{inputmode:"decimal"},"1");
+    const add=btn("زيد للسلعة",()=>{
+      const p=products.find(x=>x.id===select.value),n=Number(latin(qty.value));
+      if(!p)return say("اختار المنتوج");
+      if(!(n>0))return say("الكمية خاصها تكون رقم كبر من 0");
+      say("");
+      const price=Math.round(p.price*n);
+      const base=amount.value.trim()?cents(amount.value):0;
+      if(Number.isNaN(base))return say("صحح الثمن أولا");
+      cart.push(p.name+" × "+n);
+      amount.value=num(base+price);
+      note.value=[note.value.trim(),p.name+" × "+n].filter(Boolean).join("، ");
+      select.value="";qty.value="1";
+    });
+    const picker=products.length?[el("label",{},"من المنتجات",select),l5,add]:[];
+    return form("خدا سلعة: "+c.name,{name:"client",id:c.id},[picker,l1,l2,l3,l4],"سجل",async()=>{
+      const a=cents(amount.value),g=paid.value.trim()?cents(paid.value):0;
+      if(!(a>0))return say("كتب ثمن السلعة");
+      if(Number.isNaN(g))return say("المبلغ اللي عطاك ماشي صحيح");
+      const d=date.value||today();
+      await save(c.id,old=>({...old,tx:[...old.tx,{id:uid(),type:"buy",amount:a,date:d,note:note.value.trim()},
+        ...(g>0?[{id:uid(),type:"pay",amount:g,date:d,note:""}]:[])]}));
+      go({name:"client",id:c.id});
+    });
+  },
+  pay(){
+    const c=docs.get(view.id);
+    if(!c){view={name:"clients"};return screens.clients()}
+    const b=balance(c);
+    const[l1,amount]=field("شحال عطاك (درهم)",{inputmode:"decimal"});
+    const[l2,note]=field("ملاحظة",{maxlength:300});
+    const[l3,date]=field("التاريخ",{type:"date"},today());
+    const full=b>0?btn("خلص كلشي: "+num(b),()=>{amount.value=num(b)}):null;
+    return form("عطاني فلوس: "+c.name,{name:"client",id:c.id},[l1,full,l2,l3],"سجل",async()=>{
+      const a=cents(amount.value);
+      if(!(a>0))return say("كتب المبلغ");
+      await save(c.id,old=>({...old,tx:[...old.tx,{id:uid(),type:"pay",amount:a,date:date.value||today(),note:note.value.trim()}]}));
+      go({name:"client",id:c.id});
+    });
+  },
+  backup(){
+    const at=lastBackup();
+    const file=el("input",{type:"file",id:"restore"});
+    const pending=el("div",{});
+    file.addEventListener("change",async()=>{
+      pending.replaceChildren();say("");
+      const f=file.files[0];if(!f)return;
+      let list;
+      try{list=parseBackup(await f.text())}catch(e){return say("هاد الملف ماشي نسخة احتياطية صحيحة. ختار ملف kridi-backup.")}
+      const n=k=>list.filter(d=>d.kind===k).length;
+      pending.replaceChildren(
+        el("p",{},"فالنسخة: "+n("client")+" زبون و "+n("product")+" منتوج. الاسترجاع غادي يعوض كاع المعطيات اللي فالتطبيق دابا."),
+        delBtn("استرجع هاد النسخة",async()=>{await write(async()=>{col.replace(list)});q="";go({name:"clients"})}));
+    });
+    return[tabs("backup"),
+      el("h2",{},"1. دير نسخة احتياطية"),
+      el("p",{},"ورك على الزر، ومن بعد ختار «حفظ في الملفات» (Save to Files) ثم iCloud Drive."),
+      el("p",{class:"small"},at?"آخر نسخة: "+new Date(at).toLocaleDateString("fr-MA"):"مازال ما درتي حتى نسخة"),
+      btn("حفظ نسخة احتياطية",()=>exportBackup(),"primary"),
+      el("h2",{},"2. استرجع نسخة"),
+      el("label",{},"ختار ملف النسخة",file),pending,
+      el("h2",{},"لائحة لـ Excel"),
+      el("p",{class:"small"},"هاد الملف للقراية فقط، ما يمكنش تسترجع منو."),
+      btn("حفظ CSV",exportCsv)];
+  },
+  products(){
+    const list=all("product");
+    const[search,box]=searchList("قلب على منتوج",list,p=>el("button",{type:"button",class:"item",onclick:()=>go({name:"productForm",id:p.id})},
+      el("div",{},p.name),el("div",{class:"amt"},money(p.price))),"زيد المنتجات اللي كتبيع");
+    return[tabs("products"),el("div",{class:"row"},search,btn("+ منتوج",()=>go({name:"productForm"}),"primary fit")),box];
+  },
+  productForm(){
+    const p=view.id?docs.get(view.id):null,back={name:"products"};
+    const[l1,name]=field("سمية المنتوج",{maxlength:80},p?.name);
+    const[l2,price]=field("الثمن (درهم)",{inputmode:"decimal"},p?num(p.price):"");
+    const parts=form(p?"تعديل المنتوج":"منتوج جديد",back,[l1,l2],"سجل",async()=>{
+      const v=cents(price.value);
+      if(!name.value.trim())return say("كتب سمية المنتوج");
+      if(!(v>0))return say("كتب الثمن");
+      await save(p?.id,()=>({kind:"product",name:name.value.trim(),price:v}));
+      q="";go(back);
+    });
+    return[...parts,p?el("p",{},delBtn("مسح المنتوج",async()=>{await remove(p.id);go(back)})):null];
+  }
+};
+
+function exportCsv(){
+  const cell=v=>{let s=String(v??"");if(/^[=+\-@\t\r]/.test(s)&&!/^-?\d+(\.\d+)?$/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+  const rows=[["الزبون","التيليفون","التاريخ","النوع","المبلغ","ملاحظة","الباقي الحالي"]];
+  for(const c of all("client")){
+    const tx=c.tx&&c.tx.length?c.tx:[null];
+    for(const t of tx)rows.push([c.name,c.phone,t?.date,t?(t.type==="buy"?"سلعة":"خلاص"):"",t?num(t.amount):"",t?.note,num(balance(c))]);
+  }
+  shareFile("kridi-"+today()+".csv","text/csv","\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n"));
+}
+
+const lastBackup=()=>{try{return Number(localStorage.getItem(LAST))||0}catch(e){return 0}};
+/* iPhone: the share sheet offers "Save to Files"; elsewhere fall back to a download. Resolves true when handed over. */
+async function shareFile(name,type,text){
+  const f=new File([text],name,{type});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){
+    try{await navigator.share({files:[f]});return true}
+    catch(e){if(e.name!=="AbortError")say("ما تحفظش الملف، عاود");return false}
+  }
+  const url=URL.createObjectURL(f),a=el("a",{href:url,download:name});
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
+}
+async function exportBackup(){
+  say("");
+  const ok=await shareFile("kridi-backup-"+today()+".json","application/json",
+    JSON.stringify({app:"kridi",version:1,date:new Date().toISOString(),docs:[...docs.values()]}));
+  if(ok){try{localStorage.setItem(LAST,String(Date.now()))}catch(e){}render()}
+}
+function parseBackup(text){
+  const o=JSON.parse(text);
+  const str=v=>typeof v==="string",money=v=>Number.isSafeInteger(v)&&v>0,ids=new Set();
+  const okTx=t=>t&&str(t.id)&&(t.type==="buy"||t.type==="pay")&&money(t.amount)&&str(t.date)&&/^\d{4}-\d\d-\d\d$/.test(t.date)&&(t.note===undefined||str(t.note));
+  const okDoc=d=>d&&str(d.id)&&!ids.has(d.id)&&ids.add(d.id)&&str(d.name)&&
+    (d.kind==="product"?money(d.price):d.kind==="client"&&Array.isArray(d.tx)&&d.tx.every(okTx)&&(d.phone===undefined||str(d.phone))&&(d.address===undefined||str(d.address)));
+  if(!o||o.app!=="kridi"||o.version!==1||!Array.isArray(o.docs)||!o.docs.every(okDoc))throw new Error("bad backup");
+  return o.docs;
+}
+
+/* everything is stored on this phone */
+const KEY="kridi-data-v1",LAST="kridi-last-backup";
+function localStore(){
+  let list=[],listener=()=>{};
+  const read=()=>{const raw=localStorage.getItem(KEY);return raw?parseBackup(raw):[]};
+  const emit=()=>listener({docs:list.map(d=>({id:d.id,data:()=>{const{id,...r}=d;return structuredClone(r)}}))});
+  /* memory changes only after the phone accepted the write */
+  const commit=next=>{localStorage.setItem(KEY,JSON.stringify({app:"kridi",version:1,docs:next}));list=next;emit()};
+  list=read();
+  window.addEventListener("storage",e=>{if(e.key===KEY){list=read();emit()}});
+  return{
+    doc:id=>{id=id||uid();return{id,
+      set:async d=>commit([...read().filter(x=>x.id!==id),{...d,id}]),
+      delete:async()=>commit(read().filter(x=>x.id!==id))}},
+    replace:next=>commit(next),
+    onSnapshot:fn=>{listener=fn;emit()}
+  };
+}
+
+const isForm=()=>["clientForm","buy","pay","productForm"].includes(view.name);
+function render(){
+  if(!ready)return;
+  const focused=document.activeElement?.id==="search";
+  app.replaceChildren(...[screens[view.name]()].flat().filter(Boolean));
+  if(focused)document.getElementById("search")?.focus();
+}
+
+try{
+  col=localStore();
+  col.onSnapshot(snap=>{
+    docs=new Map(snap.docs.map(d=>[d.id,{...d.data(),id:d.id}]));
+    const first=!ready;ready=true;
+    if(first||!isForm())render();
+  });
+  navigator.storage?.persist?.().catch(()=>{});
+}catch(e){
+  app.replaceChildren(el("p",{class:"empty"},"ما قدرناش نقراو المعطيات فهاد المتصفح. ما تمسح والو، وتأكد باللي ماشي فالتصفح الخاص."));
+}
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>say("الخدمة بلا أنترنيت ما تفعلاتش. عاود حل التطبيق."));
+</script>
+</body>
+</html>
