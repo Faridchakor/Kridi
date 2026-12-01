@@ -42,7 +42,7 @@ label{display:block;margin:10px 0;font-size:14px;color:var(--mute)}label>*{margi
 .msg{border:1px solid var(--debt);color:var(--debt);border-radius:10px;padding:10px;margin-bottom:10px}
 .del{min-height:36px;padding:4px 10px;font-size:13px}
 .tabs>*{padding:10px 4px;font-size:15px}
-.total.two{display:flex;gap:8px}.total.two>div{flex:1;min-width:0}.total.two b{font-size:23px}
+.total.two{display:flex;gap:8px}.total.two>*{flex:1;min-width:0}.total.two>button{display:block;padding:4px;border:2px solid var(--paid)}.total.two b{font-size:23px}
 .photo{display:block;max-width:100%;max-height:220px;border-radius:10px;border:1px solid var(--line);margin:8px 0;cursor:pointer}
 .photo.big{max-height:none;width:100%}
 .preview{border:1px dashed var(--line);border-radius:10px;padding:10px;margin:10px 0;text-align:center}
@@ -96,6 +96,11 @@ function history(c){
   return(c.tx||[]).map((t,i)=>({t,i})).sort((a,b)=>a.t.date.localeCompare(b.t.date)||(a.t.time||"").localeCompare(b.t.time||"")||a.i-b.i)
     .map(({t})=>{sum+=t.type==="buy"?t.amount:-t.amount;return{t,after:sum}});
 }
+
+/* money received from clients, newest first */
+const received=()=>all("client").flatMap(c=>history(c).filter(r=>r.t.type==="pay").map(({t})=>({c,t,name:c.name,phone:c.phone})))
+  .sort((a,b)=>b.t.date.localeCompare(a.t.date)||(b.t.time||"").localeCompare(a.t.time||""));
+const receivedTotal=rows=>rows.reduce((s,r)=>s+r.t.amount,0);
 
 /* pictures are too big for localStorage, they live in IndexedDB */
 function idb(mode,work){
@@ -230,7 +235,9 @@ function contactList(kind){
   const age=lastBackup()?Math.floor((Date.now()-lastBackup())/864e5):null;
   return[tabs(w.list),
     docs.size&&(age===null||age>=7)?el("div",{class:"msg"},age===null?"مازال ما درتي حتى نسخة احتياطية. ":"دازت "+age+" أيام على آخر نسخة. ",btn("دير نسخة",()=>go({name:"backup"}),"del")):null,
-    el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed))),el("div",{},w.advTotal,el("b",{class:"paid"},money(advance)))),
+    el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed))),kind==="client"
+        ?el("button",{type:"button",onclick:()=>{q="";go({name:"advances"})}},w.advTotal,el("b",{class:"paid"},money(receivedTotal(received()))),el("div",{class:"small"},"ورك هنا للتعديل"))
+        :el("div",{},w.advTotal,el("b",{class:"paid"},money(advance)))),
     el("div",{class:"row"},search,btn(w.add,()=>go({name:"contactForm",kind}),"primary fit")),
     box];
 }
@@ -249,6 +256,25 @@ function searchList(placeholder,items,toRow,emptyText){
 const screens={
   clients(){return contactList("client")},
   suppliers(){return contactList("supplier")},
+  advances(){
+    const rows=received();
+    const[search,box]=searchList("قلب بالسمية أو التيليفون",rows,({c,t})=>el("button",{type:"button",class:"item",onclick:()=>go({name:"tx",id:c.id,tx:t.id,from:"advances"})},
+      el("div",{},el("div",{},c.name),el("div",{class:"small"},el("bdi",{},when(t))),t.note?el("div",{class:"small"},t.note):null),
+      el("div",{class:"amt paid"},money(t.amount),el("div",{class:"small"},"تعديل"))),"مازال ما خديتي حتى فلوس");
+    return[btn("→ "+K.client.tab,()=>{q="";go({name:"clients"})}),
+      el("h1",{},"التسبيق"),
+      el("div",{class:"total"},"مجموع الفلوس اللي خديت من الزبناء",el("b",{class:"paid"},money(receivedTotal(rows)))),
+      el("div",{class:"row"},search,btn("+ زيد مبلغ",()=>{q="";go({name:"advanceAdd"})},"primary fit")),
+      box];
+  },
+  advanceAdd(){
+    const[search,box]=searchList("قلب بالسمية أو التيليفون",all("client"),c=>el("button",{type:"button",class:"item",onclick:()=>{q="";go({name:"pay",id:c.id,from:"advances"})}},
+      el("div",{},c.name),el("div",{class:"small"},sumText(balance(c),c.kind))),K.client.empty);
+    return[btn("→ التسبيق",()=>{q="";go({name:"advances"})}),
+      el("h1",{},"من عند من خديتي الفلوس؟"),
+      search,box,
+      el("p",{},btn(K.client.add,()=>go({name:"contactForm",kind:"client"})))];
+  },
   contactForm(){
     const c=view.id?docs.get(view.id):null,kind=c?c.kind:view.kind,w=K[kind];
     const[l1,name]=field("السمية",{required:true,maxlength:80},c?.name);
@@ -298,6 +324,7 @@ const screens={
   tx(){
     const c=docs.get(view.id),row=c&&history(c).find(r=>r.t.id===view.tx);
     if(!row){view={name:c?"contact":"clients",id:c?.id};return screens[view.name]()}
+    const from=view.from,home=from?{name:from}:{name:"contact",id:c.id};
     const{t,after}=row,w=K[c.kind],type=t.type==="buy"?w.buy:w.pay;
     const box=el("div",{});
     let file=null;
@@ -320,22 +347,23 @@ const screens={
         file=new File([bytes],"kridi-"+t.date+".jpg",{type:"image/jpeg"});
       }).catch(()=>box.replaceChildren(el("p",{class:"small"},"ما قدرناش نحلو التصويرة"))).finally(()=>{share.disabled=false});
     }
-    return[btn("→ "+c.name,()=>go({name:"contact",id:c.id})),
+    return[btn("→ "+(from?"التسبيق":c.name),()=>go(home)),
+      from?el("h1",{},c.name):null,
       el("div",{class:"total"},type,el("b",{class:t.type==="buy"?"debt":"paid"},money(t.amount)),
         el("div",{class:"small"},el("bdi",{},when(t)))),
       t.note?el("p",{},t.note):null,box,
       el("div",{class:"preview"},el("div",{},"المجموع من بعد هاد العملية — "+sumText(after,c.kind)),
         el("div",{class:"small"},"المجموع دابا — "+sumText(balance(c),c.kind))),
-      el("div",{class:"row"},share,btn("تعديل",()=>go({name:"txForm",id:c.id,tx:t.id})),
+      el("div",{class:"row"},share,btn("تعديل",()=>go({name:"txForm",id:c.id,tx:t.id,from})),
         delBtn("حذف",async()=>{
           await save(c.id,old=>({...old,tx:old.tx.filter(x=>x.id!==t.id)}));
-          dropPhotos([t.photo]);go({name:"contact",id:c.id});
+          dropPhotos([t.photo]);go(home);
         }))];
   },
   txForm(){
     const c=docs.get(view.id),t=c&&c.tx.find(x=>x.id===view.tx);
     if(!t){view={name:"clients"};return screens.clients()}
-    const w=K[c.kind],back={name:"tx",id:c.id,tx:t.id};
+    const w=K[c.kind],back={name:"tx",id:c.id,tx:t.id,from:view.from};
     const[l1,amount]=field("المبلغ (درهم)",{inputmode:"decimal"},num(t.amount));
     const[l2,note]=field("ملاحظة",{maxlength:1000},t.note||"");
     const[l3,date]=field("التاريخ",{type:"date"},t.date);
@@ -424,7 +452,7 @@ const screens={
   pay(){
     const c=docs.get(view.id);
     if(!c){view={name:"clients"};return screens.clients()}
-    const w=K[c.kind],b=balance(c);
+    const w=K[c.kind],b=balance(c),back=view.from?{name:view.from}:{name:"contact",id:c.id};
     const[l1,amount]=field(w.payField,{inputmode:"decimal"});
     const[l2,note]=field("ملاحظة",{maxlength:300});
     const[l3,date]=field("التاريخ",{type:"date"},today());
@@ -437,13 +465,13 @@ const screens={
     };
     amount.addEventListener("input",showSum);showSum();
     const full=b>0?btn(w.full+num(b),()=>{amount.value=num(b);showSum()}):null;
-    return form(w.payTitle+": "+c.name,{name:"contact",id:c.id},[l1,full,preview,l2,pic.nodes,l3,l4],"سجل",async()=>{
+    return form(w.payTitle+": "+c.name,back,[l1,full,preview,l2,pic.nodes,l3,l4],"سجل",async()=>{
       const a=cents(amount.value);
       if(!(a>0))return say("كتب المبلغ");
       if(pic.state.busy)return say("تسنى حتى تحمل التصويرة");
       await withPhoto(pic.state.data,photo=>save(c.id,old=>({...old,tx:[...old.tx,{id:uid(),type:"pay",amount:a,date:date.value||today(),
         ...(time.value?{time:time.value.slice(0,5)}:{}),note:note.value.trim(),...(photo?{photo}:{})}]})));
-      go({name:"contact",id:c.id});
+      go(back);
     });
   },
   backup(){
@@ -493,18 +521,22 @@ const screens={
   products(){
     const list=all("product");
     const[search,box]=searchList("قلب على منتوج",list,p=>el("button",{type:"button",class:"item",onclick:()=>go({name:"productForm",id:p.id})},
-      el("div",{},p.name),el("div",{class:"amt"},money(p.price))),"زيد المنتجات اللي كتبيع");
+      el("div",{},el("div",{},p.name),el("div",{class:"small"},p.cost?"طايحة عليا: "+money(p.cost):"باش طايحة عليا: ما مكتوباش")),
+      el("div",{class:"amt"},money(p.price),el("div",{class:"small"},"ثمن البيع"))),"زيد المنتجات اللي كتبيع");
     return[tabs("products"),el("div",{class:"row"},search,btn("+ منتوج",()=>go({name:"productForm"}),"primary fit")),box];
   },
   productForm(){
     const p=view.id?docs.get(view.id):null,back={name:"products"};
     const[l1,name]=field("سمية المنتوج",{maxlength:80},p?.name);
-    const[l2,price]=field("الثمن (درهم)",{inputmode:"decimal"},p?num(p.price):"");
-    const parts=form(p?"تعديل المنتوج":"منتوج جديد",back,[l1,l2],"سجل",async()=>{
+    const[l2,price]=field("ثمن البيع (درهم)",{inputmode:"decimal"},p?num(p.price):"");
+    const[l3,cost]=field("باش طايحة عليا (درهم)",{inputmode:"decimal"},p?.cost?num(p.cost):"");
+    const parts=form(p?"تعديل المنتوج":"منتوج جديد",back,[l1,l3,l2],"سجل",async()=>{
       const v=cents(price.value);
       if(!name.value.trim())return say("كتب سمية المنتوج");
       if(!(v>0))return say("كتب الثمن");
-      await save(p?.id,()=>({kind:"product",name:name.value.trim(),price:v}));
+      const k=cost.value.trim()?cents(cost.value):0;
+      if(cost.value.trim()&&!(k>0&&Number.isSafeInteger(k)))return say("الثمن باش طايحة عليك ماشي صحيح");
+      await save(p?.id,()=>({kind:"product",name:name.value.trim(),price:v,...(k?{cost:k}:{})}));
       q="";go(back);
     });
     return[...parts,p?el("p",{},delBtn("مسح المنتوج",async()=>{await remove(p.id);go(back)})):null];
@@ -548,7 +580,7 @@ function parseBackup(text){
   const okTx=t=>t&&str(t.id)&&(t.type==="buy"||t.type==="pay")&&money(t.amount)&&str(t.date)&&/^\d{4}-\d\d-\d\d$/.test(t.date)&&opt(t.note)&&opt(t.photo)&&
     (t.time===undefined||/^\d\d:\d\d$/.test(t.time));
   const okDoc=d=>d&&str(d.id)&&!ids.has(d.id)&&ids.add(d.id)&&str(d.name)&&
-    (d.kind==="product"?money(d.price):(d.kind==="client"||d.kind==="supplier")&&Array.isArray(d.tx)&&d.tx.every(okTx)&&opt(d.phone)&&opt(d.address));
+    (d.kind==="product"?money(d.price)&&(d.cost===undefined||money(d.cost)):(d.kind==="client"||d.kind==="supplier")&&Array.isArray(d.tx)&&d.tx.every(okTx)&&opt(d.phone)&&opt(d.address));
   if(!o||o.app!=="kridi"||o.version!==1||!Array.isArray(o.docs)||!o.docs.every(okDoc))throw new Error("bad backup");
   const wanted=new Set(photoIds(o.docs));
   const pics=Object.entries(o.photos||{}).filter(([id])=>wanted.has(id));
