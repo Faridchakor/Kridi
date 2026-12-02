@@ -110,7 +110,7 @@ function expenseList(){
   const list=expenses();
   if(!list.length)return el("p",{class:"empty"},"مازال ما سجلتي حتى مصروف");
   return el("div",{class:"list"},list.map(e=>el("button",{type:"button",class:"item",onclick:()=>go({name:"expenseForm",id:e.id})},
-    el("div",{},el("div",{},e.name),el("div",{class:"small"},el("bdi",{},when(e)))),
+    el("div",{},el("div",{},e.name+(e.photo?" 📷":"")),el("div",{class:"small"},el("bdi",{},when(e)))),
     el("div",{class:"amt debt"},el("bdi",{dir:"ltr"},"−"+num(e.amount)),el("div",{class:"small"},"تعديل")))));
 }
 
@@ -301,19 +301,29 @@ const screens={
     const[l3,date]=field("التاريخ",{type:"date"},e?e.date:today());
     const[l4,time]=field("الساعة",{type:"time"},e?(e.time||""):clock());
     const preview=el("div",{class:"preview"});
+    const pic=photoField(e?.photo);
     const base=advanceLeft()+(e?e.amount:0);
     const showSum=()=>{
       const a=cents(amount.value);
       preview.replaceChildren(el("div",{class:"small"},"الباقي دابا — "+money(advanceLeft())),el("div",{},"الباقي من بعد — "+money(base-(a>0?a:0))));
     };
     amount.addEventListener("input",showSum);showSum();
-    const parts=form(e?"تعديل المصروف":"مصروف جديد",back,[l1,l2,preview,l3,l4],"سجل",async()=>{
+    const parts=form(e?"تعديل المصروف":"مصروف جديد",back,[l1,l2,preview,pic.nodes,l3,l4],"سجل",async()=>{
       const a=cents(amount.value);
       if(!(a>0))return say("كتب المبلغ");
-      await save(e?.id,()=>({kind:"expense",name:what.value.trim()||"مصروف",amount:a,date:date.value||today(),...(time.value?{time:time.value.slice(0,5)}:{})}));
+      if(pic.state.busy)return say("تسنى حتى تحمل التصويرة");
+      await withPhoto(pic.state.data,async fresh=>{
+        await save(e?.id,old=>{
+          const n={kind:"expense",name:what.value.trim()||"مصروف",amount:a,date:date.value||today(),...(time.value?{time:time.value.slice(0,5)}:{})};
+          const keep=fresh||(old&&old.photo&&!pic.state.removed?old.photo:null);
+          if(keep)n.photo=keep;
+          return n;
+        });
+        if(e&&(fresh||pic.state.removed))dropPhotos([e.photo]);
+      });
       go(back);
     });
-    return[...parts,e?el("p",{},delBtn("حذف المصروف",async()=>{await remove(e.id);go(back)})):null];
+    return[...parts,e?el("p",{},delBtn("حذف المصروف",async()=>{await remove(e.id);dropPhotos([e.photo]);go(back)})):null];
   },
   contactForm(){
     const c=view.id?docs.get(view.id):null,kind=c?c.kind:view.kind,w=K[kind];
@@ -604,7 +614,7 @@ async function shareFile(f){
   const url=URL.createObjectURL(f),a=el("a",{href:url,download:f.name});
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
 }
-const photoIds=list=>list.flatMap(d=>(d.tx||[]).map(t=>t.photo)).filter(Boolean);
+const photoIds=list=>list.flatMap(d=>[...(d.tx||[]).map(t=>t.photo),d.photo]).filter(Boolean);
 async function buildBackup(){
   const list=[...docs.values()],pics={};let count=0,missing=0;
   for(const id of photoIds(list)){
@@ -620,7 +630,7 @@ function parseBackup(text){
   const okTx=t=>t&&str(t.id)&&(t.type==="buy"||t.type==="pay")&&money(t.amount)&&str(t.date)&&/^\d{4}-\d\d-\d\d$/.test(t.date)&&opt(t.note)&&opt(t.photo)&&
     (t.time===undefined||/^\d\d:\d\d$/.test(t.time));
   const okDoc=d=>d&&str(d.id)&&!ids.has(d.id)&&ids.add(d.id)&&str(d.name)&&
-    (d.kind==="product"?money(d.price)&&(d.cost===undefined||money(d.cost)):d.kind==="expense"?money(d.amount)&&str(d.date)&&/^\d{4}-\d\d-\d\d$/.test(d.date)&&(d.time===undefined||/^\d\d:\d\d$/.test(d.time)):(d.kind==="client"||d.kind==="supplier")&&Array.isArray(d.tx)&&d.tx.every(okTx)&&opt(d.phone)&&opt(d.address));
+    (d.kind==="product"?money(d.price)&&(d.cost===undefined||money(d.cost)):d.kind==="expense"?money(d.amount)&&opt(d.photo)&&str(d.date)&&/^\d{4}-\d\d-\d\d$/.test(d.date)&&(d.time===undefined||/^\d\d:\d\d$/.test(d.time)):(d.kind==="client"||d.kind==="supplier")&&Array.isArray(d.tx)&&d.tx.every(okTx)&&opt(d.phone)&&opt(d.address));
   if(!o||o.app!=="kridi"||o.version!==1||!Array.isArray(o.docs)||!o.docs.every(okDoc))throw new Error("bad backup");
   const wanted=new Set(photoIds(o.docs));
   const pics=Object.entries(o.photos||{}).filter(([id])=>wanted.has(id));
