@@ -43,6 +43,7 @@ label{display:block;margin:10px 0;font-size:14px;color:var(--mute)}label>*{margi
 .del{min-height:36px;padding:4px 10px;font-size:13px}
 .tabs>*{padding:10px 4px;font-size:15px}
 .total.two{display:flex;gap:8px}.total.two>*{flex:1;min-width:0}.total.two>button{display:block;padding:4px;border:2px solid var(--paid)}.total.two b{font-size:23px}
+.total.two>.big{flex:1.5}.total.two>.big b{font-size:32px}
 .photo{display:block;max-width:100%;max-height:220px;border-radius:10px;border:1px solid var(--line);margin:8px 0;cursor:pointer}
 .photo.big{max-height:none;width:100%}
 .preview{border:1px dashed var(--line);border-radius:10px;padding:10px;margin:10px 0;text-align:center}
@@ -101,6 +102,17 @@ function history(c){
 const received=()=>all("client").flatMap(c=>history(c).filter(r=>r.t.type==="pay").map(({t})=>({c,t,name:c.name,phone:c.phone})))
   .sort((a,b)=>b.t.date.localeCompare(a.t.date)||(b.t.time||"").localeCompare(a.t.time||""));
 const receivedTotal=rows=>rows.reduce((s,r)=>s+r.t.amount,0);
+/* money spent on the clients' orders, newest first */
+const expenses=()=>all("expense").sort((a,b)=>b.date.localeCompare(a.date)||(b.time||"").localeCompare(a.time||""));
+const spentTotal=list=>list.reduce((s,e)=>s+e.amount,0);
+const advanceLeft=()=>receivedTotal(received())-spentTotal(expenses());
+function expenseList(){
+  const list=expenses();
+  if(!list.length)return el("p",{class:"empty"},"مازال ما سجلتي حتى مصروف");
+  return el("div",{class:"list"},list.map(e=>el("button",{type:"button",class:"item",onclick:()=>go({name:"expenseForm",id:e.id})},
+    el("div",{},el("div",{},e.name),el("div",{class:"small"},el("bdi",{},when(e)))),
+    el("div",{class:"amt debt"},el("bdi",{dir:"ltr"},"−"+num(e.amount)),el("div",{class:"small"},"تعديل")))));
+}
 
 /* pictures are too big for localStorage, they live in IndexedDB */
 function idb(mode,work){
@@ -236,7 +248,7 @@ function contactList(kind){
   return[tabs(w.list),
     docs.size&&(age===null||age>=7)?el("div",{class:"msg"},age===null?"مازال ما درتي حتى نسخة احتياطية. ":"دازت "+age+" أيام على آخر نسخة. ",btn("دير نسخة",()=>go({name:"backup"}),"del")):null,
     el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed))),kind==="client"
-        ?el("button",{type:"button",onclick:()=>{q="";go({name:"advances"})}},w.advTotal,el("b",{class:"paid"},money(receivedTotal(received()))),el("div",{class:"small"},"ورك هنا للتعديل"))
+        ?el("button",{type:"button",onclick:()=>{q="";go({name:"advances"})}},w.advTotal,el("b",{class:"paid"},money(advanceLeft())),el("div",{class:"small"},"ورك هنا للتعديل"))
         :el("div",{},w.advTotal,el("b",{class:"paid"},money(advance)))),
     el("div",{class:"row"},search,btn(w.add,()=>go({name:"contactForm",kind}),"primary fit")),
     box];
@@ -263,9 +275,14 @@ const screens={
       el("div",{class:"amt paid"},money(t.amount),el("div",{class:"small"},"تعديل"))),"مازال ما خديتي حتى فلوس");
     return[btn("→ "+K.client.tab,()=>{q="";go({name:"clients"})}),
       el("h1",{},"التسبيق"),
-      el("div",{class:"total"},"مجموع الفلوس اللي خديت من الزبناء",el("b",{class:"paid"},money(receivedTotal(rows)))),
-      el("div",{class:"row"},search,btn("+ زيد مبلغ",()=>{q="";go({name:"advanceAdd"})},"primary fit")),
-      box];
+      el("div",{class:"total two"},
+        el("div",{class:"big"},"الباقي من التسبيق",el("b",{class:advanceLeft()<0?"debt":"paid"},money(advanceLeft())),el("div",{class:"small"},"اللي خديت: "+money(receivedTotal(rows)))),
+        el("div",{},"اللي صرفت",el("b",{class:"debt"},money(spentTotal(expenses()))))),
+      el("div",{class:"row"},btn("+ زيد مبلغ",()=>{q="";go({name:"advanceAdd"})},"primary"),btn("− سجل مصروف",()=>{q="";go({name:"expenseForm"})},"buy")),
+      search,
+      box,
+      el("h2",{},"المصاريف"),
+      expenseList()];
   },
   advanceAdd(){
     const[search,box]=searchList("قلب بالسمية أو التيليفون",all("client"),c=>el("button",{type:"button",class:"item",onclick:()=>{q="";go({name:"pay",id:c.id,from:"advances"})}},
@@ -274,6 +291,29 @@ const screens={
       el("h1",{},"من عند من خديتي الفلوس؟"),
       search,box,
       el("p",{},btn(K.client.add,()=>go({name:"contactForm",kind:"client"})))];
+  },
+  expenseForm(){
+    const e=view.id?docs.get(view.id):null;
+    if(view.id&&!e){view={name:"advances"};return screens.advances()}
+    const back={name:"advances"};
+    const[l1,amount]=field("شحال صرفتي (درهم)",{inputmode:"decimal"},e?num(e.amount):"");
+    const[l2,what]=field("فاش صرفتيهم (سلعة ولا سمية الزبون)",{maxlength:200},e&&e.name!=="مصروف"?e.name:"");
+    const[l3,date]=field("التاريخ",{type:"date"},e?e.date:today());
+    const[l4,time]=field("الساعة",{type:"time"},e?(e.time||""):clock());
+    const preview=el("div",{class:"preview"});
+    const base=advanceLeft()+(e?e.amount:0);
+    const showSum=()=>{
+      const a=cents(amount.value);
+      preview.replaceChildren(el("div",{class:"small"},"الباقي دابا — "+money(advanceLeft())),el("div",{},"الباقي من بعد — "+money(base-(a>0?a:0))));
+    };
+    amount.addEventListener("input",showSum);showSum();
+    const parts=form(e?"تعديل المصروف":"مصروف جديد",back,[l1,l2,preview,l3,l4],"سجل",async()=>{
+      const a=cents(amount.value);
+      if(!(a>0))return say("كتب المبلغ");
+      await save(e?.id,()=>({kind:"expense",name:what.value.trim()||"مصروف",amount:a,date:date.value||today(),...(time.value?{time:time.value.slice(0,5)}:{})}));
+      go(back);
+    });
+    return[...parts,e?el("p",{},delBtn("حذف المصروف",async()=>{await remove(e.id);go(back)})):null];
   },
   contactForm(){
     const c=view.id?docs.get(view.id):null,kind=c?c.kind:view.kind,w=K[kind];
@@ -580,7 +620,7 @@ function parseBackup(text){
   const okTx=t=>t&&str(t.id)&&(t.type==="buy"||t.type==="pay")&&money(t.amount)&&str(t.date)&&/^\d{4}-\d\d-\d\d$/.test(t.date)&&opt(t.note)&&opt(t.photo)&&
     (t.time===undefined||/^\d\d:\d\d$/.test(t.time));
   const okDoc=d=>d&&str(d.id)&&!ids.has(d.id)&&ids.add(d.id)&&str(d.name)&&
-    (d.kind==="product"?money(d.price)&&(d.cost===undefined||money(d.cost)):(d.kind==="client"||d.kind==="supplier")&&Array.isArray(d.tx)&&d.tx.every(okTx)&&opt(d.phone)&&opt(d.address));
+    (d.kind==="product"?money(d.price)&&(d.cost===undefined||money(d.cost)):d.kind==="expense"?money(d.amount)&&str(d.date)&&/^\d{4}-\d\d-\d\d$/.test(d.date)&&(d.time===undefined||/^\d\d:\d\d$/.test(d.time)):(d.kind==="client"||d.kind==="supplier")&&Array.isArray(d.tx)&&d.tx.every(okTx)&&opt(d.phone)&&opt(d.address));
   if(!o||o.app!=="kridi"||o.version!==1||!Array.isArray(o.docs)||!o.docs.every(okDoc))throw new Error("bad backup");
   const wanted=new Set(photoIds(o.docs));
   const pics=Object.entries(o.photos||{}).filter(([id])=>wanted.has(id));
@@ -607,7 +647,7 @@ function localStore(){
   };
 }
 
-const isForm=()=>["contactForm","txForm","buy","pay","productForm"].includes(view.name);
+const isForm=()=>["contactForm","txForm","buy","pay","productForm","expenseForm"].includes(view.name);
 function render(){
   if(!ready)return;
   const focused=document.activeElement?.id==="search";
