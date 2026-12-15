@@ -598,6 +598,20 @@ const screens={
       return n>0&&Number.isFinite(n)?{text:p.name+" × "+n,price:Math.round(p.price*n)}:{bad:true};
     };
     const lines=()=>{const x=current();return x&&!x.bad?[...cart,x]:cart};
+    const chip=el("div",{}),found=el("div",{});
+    const ps=el("input",{type:"search",placeholder:"اكتب سمية المنتوج…"});
+    const showChip=()=>{
+      const p=products.find(x=>x.id===select.value);
+      chip.replaceChildren(...(p?[el("div",{class:"preview"},el("b",{},p.name+" — "+num(p.price)),
+        el("div",{},btn("✕ حيد هاد المنتوج",()=>{select.value="";qty.value="";ps.value="";found.replaceChildren();update()},"del")))]:[]));
+    };
+    ps.addEventListener("input",()=>{
+      const k=latin(ps.value).toLowerCase();
+      if(!k){found.replaceChildren();return}
+      const r=products.filter(p=>latin(p.name+(p.barcode||"")).toLowerCase().includes(k)).slice(0,8);
+      found.replaceChildren(r.length?el("div",{class:"list"},r.map(p=>el("button",{type:"button",class:"item",onclick:()=>{select.value=p.id;ps.value="";found.replaceChildren();update();qty.focus()}},
+        el("div",{},p.name),el("div",{class:"amt"},num(p.price))))):el("p",{class:"small"},"ما لقينا والو"));
+    });
     const update=()=>{
       const x=current(),list=lines();
       if(x?.bad){amount.value="";auto=true}
@@ -607,7 +621,7 @@ const screens={
         el("div",{},l.text),
         el("div",{class:"row"},el("bdi",{class:"amt"},num(l.price)),
           i<cart.length?btn("حيد",()=>{cart.splice(i,1);update()},"del"):null))))]:[]));
-      showSum();
+      showSum();showChip();
     };
     select.addEventListener("change",update);qty.addEventListener("input",update);
     amount.addEventListener("input",showSum);paid.addEventListener("input",showSum);showSum();
@@ -626,7 +640,7 @@ const screens={
     /* a bluetooth scanner types the code and presses Enter */
     bcIn.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(bcIn.value.trim())pick(bcIn.value)}});
     const bcRow=el("label",{},"كودبار المنتوج",el("div",{class:"row"},bcIn,btn("📷 مسح",async()=>{const c=await scanBarcode();if(c)pick(c)},"fit")));
-    const picker=products.length?[bcRow,el("label",{},"من المنتجات",select),l5,add,summary]:[];
+    const picker=products.length?[bcRow,el("label",{},"قلب على المنتوج",ps),found,chip,l5,add,summary]:[];
     return form(w.buy+": "+c.name,{name:"contact",id:c.id},[picker,l1,l3,preview,l2,pic.nodes,l4,l6],"سجل",async()=>{
       if(current()?.bad)return say("كتب الكمية");
       const a=cents(amount.value),g=paid.value.trim()?cents(paid.value):0;
