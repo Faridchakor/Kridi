@@ -97,14 +97,14 @@ const sumText=(b,kind)=>{const[label,value]=balText(b,kind);return label+": "+va
 const clock=()=>{const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")};
 const when=t=>t.date.split("-").reverse().join("/")+(t.time?" · "+t.time:"");
 /* transactions oldest first, each with the total right after it */
-function history(c){
+function txHistory(c){
   let sum=0;
   return(c.tx||[]).map((t,i)=>({t,i})).sort((a,b)=>a.t.date.localeCompare(b.t.date)||(a.t.time||"").localeCompare(b.t.time||"")||a.i-b.i)
     .map(({t})=>{sum+=t.type==="buy"?t.amount:-t.amount;return{t,after:sum}});
 }
 
 /* money received from clients, newest first */
-const received=()=>all("client").flatMap(c=>history(c).filter(r=>r.t.type==="pay").map(({t})=>({c,t,name:c.name,phone:c.phone})))
+const received=()=>all("client").flatMap(c=>txHistory(c).filter(r=>r.t.type==="pay").map(({t})=>({c,t,name:c.name,phone:c.phone})))
   .sort((a,b)=>b.t.date.localeCompare(a.t.date)||(b.t.time||"").localeCompare(a.t.time||""));
 const receivedTotal=rows=>rows.reduce((s,r)=>s+r.t.amount,0);
 /* money spent on the clients' orders, newest first */
@@ -291,7 +291,7 @@ function showPhoto(box,id){
 }
 function photoField(oldId){
   const state={data:null,removed:false,busy:false},box=el("div",{});
-  const input=el("input",{type:"file",accept:"image/*"});
+  const input=el("input",{type:"file",accept:"image/*",capture:"environment"});
   const drop=btn("حيد التصويرة",()=>{state.data=null;state.removed=true;input.value="";box.replaceChildren();drop.hidden=true},"del");
   drop.hidden=!oldId;
   if(oldId)showPhoto(box,oldId);
@@ -335,7 +335,16 @@ function save(id,change){
 }
 const remove=id=>write(async()=>{await col.doc(id).delete();docs.delete(id)});
 
-function go(v){view=v;say("");render();window.scrollTo(0,0)}
+function go(v){
+  view=v;say("");
+  try{if(JSON.stringify(window.history.state&&window.history.state.v)!==JSON.stringify(v))window.history.pushState({v},"")}catch(e){}
+  render();window.scrollTo(0,0);
+}
+/* swiping back from the edge of the phone returns to the previous screen */
+window.addEventListener("popstate",e=>{
+  view=(e.state&&e.state.v)||{name:"clients"};q="";say("");render();window.scrollTo(0,0);
+});
+try{window.history.replaceState({v:view},"")}catch(e){}
 async function run(button,job){
   button.disabled=true;say("");
   try{await job()}catch(e){say(errText(e))}
@@ -372,7 +381,7 @@ function contactList(kind){
   const w=K[kind],list=all(kind),sums=list.map(balance);
   const owed=sums.reduce((s,b)=>s+Math.max(0,b),0),advance=sums.reduce((s,b)=>s+Math.max(0,-b),0);
   const[search,box]=searchList("قلب بالسمية أو التيليفون",list,c=>{
-    const[label,value,cls]=balText(balance(c),kind),last=history(c).pop();
+    const[label,value,cls]=balText(balance(c),kind),last=txHistory(c).pop();
     return el("button",{type:"button",class:"item",onclick:()=>go({name:"contact",id:c.id})},
       el("div",{},el("div",{},c.name),el("div",{class:"small"},el("bdi",{},last?when(last.t):c.phone||""))),
       el("div",{class:"amt "+cls},value,el("div",{class:"small"},label)));
@@ -475,7 +484,7 @@ const screens={
     if(!c){view={name:"clients"};return screens.clients()}
     const w=K[c.kind],[label,value,cls]=balText(balance(c),c.kind);
     const lines=[];let day="";
-    for(const{t,after}of history(c).reverse()){
+    for(const{t,after}of txHistory(c).reverse()){
       if(t.date!==day){day=t.date;lines.push(el("div",{class:"item small"},el("bdi",{},day.split("-").reverse().join("/"))))}
       lines.push(el("button",{type:"button",class:"item",onclick:()=>go({name:"tx",id:c.id,tx:t.id})},
         el("div",{},el("div",{},(t.type==="buy"?w.buy:w.pay)+(t.photo?" 📷":"")),
@@ -505,7 +514,7 @@ const screens={
       })];
   },
   tx(){
-    const c=docs.get(view.id),row=c&&history(c).find(r=>r.t.id===view.tx);
+    const c=docs.get(view.id),row=c&&txHistory(c).find(r=>r.t.id===view.tx);
     if(!row){view={name:c?"contact":"clients",id:c?.id};return screens[view.name]()}
     const from=view.from,home=from?{name:from}:{name:"contact",id:c.id};
     const{t,after}=row,w=K[c.kind],type=t.type==="buy"?w.buy:w.pay;
@@ -763,7 +772,7 @@ function exportCsv(){
   const cell=v=>{let s=String(v??"");if(/^[=+\-@\t\r]/.test(s)&&!/^-?\d+(\.\d+)?$/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
   const rows=[["الفئة","السمية","التيليفون","التاريخ","الساعة","النوع","المبلغ","ملاحظة","الباقي الحالي"]];
   for(const c of [...all("client"),...all("supplier")]){
-    const w=K[c.kind],tx=c.tx&&c.tx.length?history(c).map(r=>r.t):[null];
+    const w=K[c.kind],tx=c.tx&&c.tx.length?txHistory(c).map(r=>r.t):[null];
     for(const t of tx)rows.push([w.one,c.name,c.phone,t?.date,t?.time,t?(t.type==="buy"?w.buy:w.pay):"",t?num(t.amount):"",t?.note,num(balance(c))]);
   }
   shareFile(new File(["\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],"kridi-"+today()+".csv",{type:"text/csv"}));
