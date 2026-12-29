@@ -430,7 +430,7 @@ function contactList(kind){
   const age=lastBackup()?Math.floor((Date.now()-lastBackup())/864e5):null;
   return[tabs(w.list),
     docs.size&&(age===null||age>=7)?el("div",{class:"msg"},age===null?"مازال ما درتي حتى نسخة احتياطية. ":"دازت "+age+" أيام على آخر نسخة. ",btn("دير نسخة",()=>go({name:"backup"}),"del")):null,
-    el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed)),kind==="client"?(()=>{const was=advAll;advAll=true;const full=advanceLeft();advAll=was;return el("div",{class:"small"},"+ تسبيق (الكامل): "+money(full),el("div",{},el("b",{style:"font-size:17px;display:inline"},"= المجموع الكلي: "+money(owed+full))))})():null),kind==="client"
+    el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed)),kind==="client"?el("div",{class:"small"},"تسبيق عند الزبناء (الكامل): "+money(advance)):null),kind==="client"
         ?el("button",{type:"button",onclick:()=>{q="";advAll=false;go({name:"advances"})}},w.advTotal,el("b",{class:"paid"},money(advanceLeft())),el("div",{class:"small"},"اليوم — ورك هنا"))
         :el("div",{},w.advTotal,el("b",{class:"paid"},money(advance)))),
     el("div",{class:"row"},search,btn(w.add,()=>go({name:"contactForm",kind}),"primary fit")),
@@ -661,7 +661,7 @@ const screens={
     const showSum=()=>{
       const a=cents(amount.value),g=paid.value.trim()?cents(paid.value):0;
       const next=balance(c)+(a>0?a:0)-(g>0?g:0);
-      preview.replaceChildren(el("div",{class:"small"},"المجموع دابا — "+sumText(balance(c),c.kind)),el("div",{},"المجموع من بعد — "+sumText(next,c.kind)));
+      preview.replaceChildren(el("div",{class:"small"},"المجموع دابا — "+sumText(balance(c),c.kind)),...(a>0||g>0?[el("div",{},"المجموع من بعد — "+sumText(next,c.kind))]:[]));
     };
     const select=el("select",{},el("option",{value:""},"اختار منتوج…"),products.map(p=>el("option",{value:p.id},p.name+" — "+num(p.price))));
     const[l5,qty]=field("الكمية",{inputmode:"decimal"});
@@ -743,7 +743,7 @@ const screens={
     const preview=el("div",{class:"preview"});
     const showSum=()=>{
       const a=cents(amount.value);
-      preview.replaceChildren(el("div",{class:"small"},"المجموع دابا — "+sumText(b,c.kind)),el("div",{},"المجموع من بعد — "+sumText(b-(a>0?a:0),c.kind)));
+      preview.replaceChildren(el("div",{class:"small"},"المجموع دابا — "+sumText(b,c.kind)),...(a>0?[el("div",{},"المجموع من بعد — "+sumText(b-a,c.kind))]:[]));
     };
     amount.addEventListener("input",showSum);showSum();
     const full=b>0?btn(w.full+num(b),()=>{amount.value=num(b);showSum()}):null;
