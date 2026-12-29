@@ -386,8 +386,22 @@ function delBtn(label,job,cls){
   },cls);
   return b;
 }
+/* numbers are always shown with normal (latin) digits, and a lone 0 never stays in the way */
+function plainDigits(input){
+  input.setAttribute("lang","en");input.setAttribute("autocomplete","off");
+  input.addEventListener("input",()=>{
+    const v=input.value,n=v.replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/[٫,]/g,".");
+    if(n!==v)input.value=n;
+  });
+  input.addEventListener("focus",()=>{
+    if(/^[0٠]+([.,٫]0*)?$/.test(input.value.trim())){input.value="";input.dispatchEvent(new Event("input"))}
+    else if(input.value)setTimeout(()=>{try{input.select()}catch(e){}},0);
+  });
+  return input;
+}
 function field(label,attrs,value){
   const input=el("input",attrs);if(value!==undefined)input.value=value;
+  if(attrs&&(attrs.inputmode==="decimal"||attrs.inputmode==="numeric"))plainDigits(input);
   return[el("label",{},label,input),input];
 }
 function form(title,back,parts,submitLabel,onSubmit){
@@ -416,7 +430,7 @@ function contactList(kind){
   const age=lastBackup()?Math.floor((Date.now()-lastBackup())/864e5):null;
   return[tabs(w.list),
     docs.size&&(age===null||age>=7)?el("div",{class:"msg"},age===null?"مازال ما درتي حتى نسخة احتياطية. ":"دازت "+age+" أيام على آخر نسخة. ",btn("دير نسخة",()=>go({name:"backup"}),"del")):null,
-    el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed))),kind==="client"
+    el("div",{class:"total two"},el("div",{},w.total,el("b",{class:"debt"},money(owed)),kind==="client"?el("div",{class:"small"},"تسبيق عند الزبناء (الكامل): "+money(advance)):null),kind==="client"
         ?el("button",{type:"button",onclick:()=>{q="";advAll=false;go({name:"advances"})}},w.advTotal,el("b",{class:"paid"},money(advanceLeft())),el("div",{class:"small"},"اليوم — ورك هنا"))
         :el("div",{},w.advTotal,el("b",{class:"paid"},money(advance)))),
     el("div",{class:"row"},search,btn(w.add,()=>go({name:"contactForm",kind}),"primary fit")),
@@ -693,7 +707,7 @@ const screens={
       if(x.bad)return say("كتب الكمية");
       say("");cart.push(x);select.value="";qty.value="";update();
     });
-    const bcIn=el("input",{inputmode:"numeric",maxlength:40,placeholder:"كودبار"});
+    const bcIn=plainDigits(el("input",{inputmode:"numeric",maxlength:40,placeholder:"كودبار"}));
     const pick=code=>{
       const p=findByBarcode(code);
       if(!p){say("ما لقيناش هاد الكودبار. زيدو فالمنتجات.");return}
@@ -802,7 +816,7 @@ const screens={
     const[l1,name]=field("سمية المنتوج",{maxlength:80},p?.name);
     const[l2,price]=field("ثمن البيع (درهم)",{inputmode:"decimal"},p?num(p.price):"");
     const[l3,cost]=field("باش طايحة عليا (درهم)",{inputmode:"decimal"},p?.cost?num(p.cost):"");
-    const code=el("input",{inputmode:"numeric",maxlength:40,placeholder:"مثلا 6111000000000"});
+    const code=plainDigits(el("input",{inputmode:"numeric",maxlength:40,placeholder:"مثلا 6111000000000"}));
     code.value=p?.barcode||view.code||"";
     code.addEventListener("keydown",e=>{if(e.key==="Enter")e.preventDefault()});
     const codeLabel=el("label",{},"الكودبار (إلا بغيتي)",el("div",{class:"row"},code,btn("📷 مسح",async()=>{const c=await scanBarcode();if(c)code.value=c},"fit")));
